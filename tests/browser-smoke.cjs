@@ -1,0 +1,44 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1440,height:1040},acceptDownloads:true});
+ const errors=[],outbound=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>{if(/^https?:/.test(r.url()))outbound.push(r.url())});
+ try{
+ await page.goto(pathToFileURL(path.join(__dirname,'../index.html')).href);
+ await page.getByRole('heading',{name:'Ingeniería de Telemetría',exact:true}).waitFor();
+ assert.equal(await page.locator('.alert-table tbody tr').count(),5);
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'01-bandeja.png')});
+ await page.locator('#alertSearch').fill('DEMO15');assert.equal(await page.locator('.alert-table tbody tr').count(),1);
+ await page.getByRole('button',{name:'Revisar →'}).click();
+ await page.getByRole('heading',{name:'Informe técnico · DEMO15'}).waitFor();
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'02-informe.png')});
+ await page.locator('#analysis').fill('Análisis ficticio actualizado.');
+ await page.getByRole('button',{name:'Vista previa / PDF'}).click();assert.match(await page.locator('.paper').innerText(),/Análisis ficticio actualizado/);
+ await page.getByRole('button',{name:'Volver al editor'}).click();await page.getByRole('button',{name:'Validar y preparar envío'}).click();
+ await page.getByRole('heading',{name:'Correo consolidado · Calama'}).waitFor();assert.match(await page.locator('.paper').innerText(),/Informe validado/);
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'03-correo.png')});
+ await page.getByRole('button',{name:'Simular envío',exact:true}).click();await page.locator('dialog').getByRole('button',{name:'Simular envío',exact:true}).click();assert.match(await page.locator('main').innerText(),/MAIL-DEMO-001/);
+ await page.getByRole('button',{name:'Registro de horómetros',exact:true}).click();assert.match(await page.locator('main').innerText(),/59 h/);assert.match(await page.locator('main').innerText(),/5\.560\.000/);
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'04-registro.png')});
+ assert.equal(await page.locator('.register tbody tr').count(),7);
+ await page.locator('[data-action="open-contract"][data-id="4501"]').click();await page.getByRole('heading',{name:'DEMO01 · Contrato 4501'}).waitFor();
+ await page.locator('[data-assign="1"]').selectOption('NC');
+ await page.locator('[data-action="edit-reading"][data-day="3"]').click();await page.locator('#manual').fill('2850');await page.getByRole('button',{name:'Aplicar ajuste'}).click();assert.match(await page.locator('#modal-error').innerText(),/retroceso/);
+ await page.locator('#manual').fill('2841');await page.getByRole('button',{name:'Aplicar ajuste'}).click();
+ await page.getByRole('button',{name:'Confirmar cambios'}).click();await page.locator('#changeNote').fill('Prueba de cambio');await page.locator('dialog').getByRole('button',{name:'Confirmar',exact:true}).click();
+ assert.match(await page.locator('main').innerText(),/Revisión 1/);assert.match(await page.locator('main').innerText(),/Ajustado · origen preservado/);
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'05-ficha.png')});
+ await page.getByRole('button',{name:'Volver al registro'}).click();await page.locator('[data-action="open-contract"][data-id="4498"]').click();assert.equal(await page.locator('[data-action="edit-reading"]').count(),0);assert.equal(await page.locator('[data-assign]:disabled').count(),2);
+ await page.getByRole('button',{name:'Alertas de horómetros',exact:true}).click();await page.getByRole('heading',{name:'Casos abiertos de horómetros'}).waitFor();
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'06-alertas.png')});
+ await page.locator('[data-action="open-case"][data-key="HM-0001"]').first().click();await page.getByRole('button',{name:'Cerrar caso con evidencia'}).click();
+ await page.locator('#closingReason').fill('Causa corregida de ejemplo');await page.getByRole('button',{name:'Confirmar cierre'}).click();assert.match(await page.locator('#modal-error').innerText(),/evidencia/);
+ await page.locator('#closingEvidence').fill('EVIDENCIA-QA');await page.getByRole('button',{name:'Confirmar cierre'}).click();assert.match(await page.locator('main').innerText(),/Resuelto/);
+ await page.getByRole('button',{name:'Volver a alertas'}).click();await page.getByRole('button',{name:'Ver historial'}).click();assert.match(await page.locator('main').innerText(),/Resuelto/);
+ assert.deepEqual(errors,[]);assert.deepEqual(outbound,[]);
+ console.log('OK: 5 pestañas, filtros, reporte, vista previa, correo simulado, validación de horómetro, bitácora, contrato cerrado, cierre con evidencia. 0 errores JS; 0 peticiones externas.');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
